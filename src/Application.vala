@@ -25,8 +25,38 @@ public class Atelier.Application : Gtk.Application {
         set_accels_for_action ("win.generate", { "<Control>Return" });
     }
 
+
+    private bool checking = false;
+    private bool answered = false;
+    private bool ai_on = false;
+
+    // Hold the app until we know whether AI is on: with AI off it quits without ever showing a window
     protected override void activate () {
+        if (answered) {
+            if (ai_on) show_window ();
+            return;
+        }
+        if (checking) return;
+        checking = true;
+        hold ();
+        AiCheck.is_on.begin ((obj, res) => {
+            ai_on = AiCheck.is_on.end (res);
+            answered = true;
+            if (ai_on) {
+                begin_session ();
+                show_window ();
+            }
+            release ();
+            if (!ai_on) quit ();
+        });
+    }
+
+    private void begin_session () {
+    }
+
+    private void show_window () {
         if (window == null) window = new MainWindow (this);
         window.present ();
     }
+
 }

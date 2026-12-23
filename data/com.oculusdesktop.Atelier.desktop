@@ -9,3 +9,4 @@ Terminal=false
 Type=Application
 Categories=GTK;Graphics;
 StartupNotify=true
+X-Oculus-RequiresAI=true
