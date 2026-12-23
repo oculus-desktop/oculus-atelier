@@ -38,10 +38,28 @@ public class Atelier.ModelsApi : Object {
             b.set_member_name ("strength").add_double_value (strength.clamp (0.0, 1.0));
         }
         b.end_object ();
+        return yield post ("images/generate", b, cancel);
+    }
+
+    // Returns the video (WebM). frames at fps: 33 frames at 16 a second is about two seconds.
+    public async Bytes generate_video (string prompt, int width, int height, int frames, int fps, int64 seed, Cancellable? cancel) throws Error {
+        var b = new Json.Builder ();
+        b.begin_object ();
+        b.set_member_name ("prompt").add_string_value (prompt);
+        b.set_member_name ("width").add_int_value (width);
+        b.set_member_name ("height").add_int_value (height);
+        b.set_member_name ("video_frames").add_int_value (frames);
+        b.set_member_name ("fps").add_int_value (fps);
+        if (seed >= 0) b.set_member_name ("seed").add_int_value (seed);
+        b.end_object ();
+        return yield post ("videos/generate", b, cancel);
+    }
+
+    private async Bytes post (string route, Json.Builder b, Cancellable? cancel) throws Error {
         var gen = new Json.Generator ();
         gen.root = b.get_root ();
 
-        var msg = new Soup.Message ("POST", "http://localhost/oculus/v1/images/generate");
+        var msg = new Soup.Message ("POST", "http://localhost/oculus/v1/" + route);
         msg.set_request_body_from_bytes ("application/json", new Bytes (gen.to_data (null).data));
         Bytes reply;
         try {
@@ -51,7 +69,7 @@ public class Atelier.ModelsApi : Object {
         } catch (Error e) {
             throw new ApiError.NO_SERVICE ("The model service is not running: %s", e.message);
         }
-        if (msg.status_code == 404) throw new ApiError.NO_MODEL ("No image model is installed.");
+        if (msg.status_code == 404) throw new ApiError.NO_MODEL (route.has_prefix ("videos") ? "No video model is installed." : "No image model is installed.");
         if (msg.status_code != 200) {
             string why = "";
             try {
@@ -61,7 +79,7 @@ public class Atelier.ModelsApi : Object {
             } catch (Error e) {
                 debug ("No reason in the reply: %s", e.message);
             }
-            throw new ApiError.FAILED ("The picture could not be made%s", why);
+            throw new ApiError.FAILED ("%s%s", route.has_prefix ("videos") ? "The video could not be made" : "The picture could not be made", why);
         }
         return reply;
     }

@@ -41,6 +41,25 @@ public class Atelier.Gallery : Object {
         return p;
     }
 
+    // A video (WebM) sits beside the pictures with the same kind of .json; it is not listed in the strip
+    public Picture save_video (Bytes webm, string prompt) throws Error {
+        var name = new DateTime.now_local ().format ("%Y-%m-%d %H.%M.%S");
+        var file = dir.get_child (name + ".webm");
+        int n = 2;
+        while (file.query_exists ()) file = dir.get_child ("%s (%d).webm".printf (name, n++));
+        file.replace_contents (webm.get_data (), null, false, FileCreateFlags.NONE, null);
+        var side = dir.get_child (file.get_basename () + ".json");
+        var b = new Json.Builder ();
+        b.begin_object ().set_member_name ("prompt").add_string_value (prompt).end_object ();
+        var gen = new Json.Generator ();
+        gen.root = b.get_root ();
+        side.replace_contents (gen.to_data (null).data, null, false, FileCreateFlags.NONE, null);
+        var p = new Picture ();
+        p.file = file;
+        p.prompt = prompt;
+        return p;
+    }
+
     // Newest first
     public Picture[] list () {
         var names = new GenericArray<string> ();
