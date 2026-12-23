@@ -334,8 +334,8 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         if (installer.busy) return;
         placeholder.title = state == State.NO_MODEL ? _("Get the Image Model") : _("Turn on AI");
         placeholder.description = state == State.NO_MODEL
-            ? _("Atelier makes pictures with a model that runs on this computer. Install it here, or manage models in Settings, AI.")
-            : _("Atelier makes pictures with the model service, which is not running. Open Settings, AI to check it.");
+            ? _("Atelier makes pictures with a model that runs on this computer. Install it here, or manage models in AI Settings.")
+            : _("Atelier makes pictures with the model service, which is not running. Open AI Settings to check it.");
         var label = state == State.NO_MODEL
             ? (installer.download_gib > 0 ? _("Install Image Model (%.0f GB)").printf (installer.download_gib * 1.073741824) : _("Install Image Model"))
             : _("Open AI Settings");

@@ -9,7 +9,7 @@ private interface Atelier.ModelsBus : Object {
     public abstract async string get_catalog () throws DBusError, IOError;
 }
 
-// Installs the image model through the model service, the same call Settings, AI makes. The service downloads it
+// Installs the image model through the model service, the same call AI Settings makes. The service downloads it
 // (several GiB), checks it and keeps it; Atelier only asks and waits.
 public class Atelier.Installer : Object {
     public const string MODEL_ID = "flux2-klein-4b";
