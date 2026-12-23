@@ -1,0 +1,37 @@
+app-id: com.oculusdesktop.Atelier
+runtime: com.oculusdesktop.Platform
+runtime-version: '27.0'
+sdk: com.oculusdesktop.Sdk
+command: com.oculusdesktop.Atelier
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The pictures are made by the desktop's model service, over a socket in this directory. No network, and no GPU
+  # access of its own: the service decides where the model runs.
+  - --filesystem=xdg-run/oculus-models
+  # Installing the image model: the service downloads it, Atelier only asks
+  - --talk-name=com.oculusdesktop.Models1
+  # Saved pictures
+  - --filesystem=xdg-pictures/Atelier:create
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib64/pkgconfig
+  - /share/gir-1.0
+  - /share/vala
+
+modules:
+  - name: atelier
+    buildsystem: meson
+    run-tests: false
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .flatpak-builder
+          - build
+          - build-flatpak

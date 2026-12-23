@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Atelier
+GenericName=Image Studio
+Comment=Make pictures from a description, on this computer
+Keywords=image;picture;art;generate;ai;diffusion;flux;
+Exec=com.oculusdesktop.Atelier
+Icon=com.oculusdesktop.Atelier
+Terminal=false
+Type=Application
+Categories=GTK;Graphics;
+StartupNotify=true
