@@ -23,13 +23,20 @@ public class Atelier.ModelsApi : Object {
     }
 
     // Returns the picture (PNG)
-    public async Bytes generate (string prompt, int width, int height, int64 seed, Cancellable? cancel) throws Error {
+    // With a start picture (any format the model's decoder reads), the new picture begins from it; strength (0 to 1) is how far
+    // it may move away.
+    public async Bytes generate (string prompt, int width, int height, int64 seed, Cancellable? cancel,
+                                 Bytes? start = null, double strength = 0.6) throws Error {
         var b = new Json.Builder ();
         b.begin_object ();
         b.set_member_name ("prompt").add_string_value (prompt);
         b.set_member_name ("width").add_int_value (width);
         b.set_member_name ("height").add_int_value (height);
         if (seed >= 0) b.set_member_name ("seed").add_int_value (seed);
+        if (start != null) {
+            b.set_member_name ("init_image").add_string_value (Base64.encode (start.get_data ()));
+            b.set_member_name ("strength").add_double_value (strength.clamp (0.0, 1.0));
+        }
         b.end_object ();
         var gen = new Json.Generator ();
         gen.root = b.get_root ();

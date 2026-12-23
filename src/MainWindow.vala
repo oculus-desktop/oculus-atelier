@@ -11,6 +11,10 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
     private Gtk.Stack stack;
     private Gtk.TextView prompt;
     private Gtk.DropDown shape;
+    private Gtk.Box start_row;
+    private Gtk.Label start_label;
+    private Gtk.Scale strength;
+    private Bytes? start_picture = null;
     private Gtk.Button generate_button;
     private Gtk.Button cancel_button;
     private Gtk.Picture shown;
@@ -47,6 +51,17 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         var shot = Environment.get_variable ("ATELIER_SCREENSHOT");
         if (shot != null) {
             var parts = shot.split (",", 3);
+            // ATELIER_START=<picture> starts the picture from that file
+            var start_file = Environment.get_variable ("ATELIER_START");
+            if (start_file != null) {
+                try {
+                    uint8[] data;
+                    File.new_for_path (start_file).load_contents (null, out data, null);
+                    set_start_picture (new Bytes (data), Path.get_basename (start_file));
+                } catch (Error e) {
+                    warning ("%s", e.message);
+                }
+            }
             if (parts.length > 2) {
                 prompt.buffer.text = parts[2];
                 generate ();
@@ -118,14 +133,42 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
             if (cancel != null) cancel.cancel ();
         });
 
+        var open_button = new Gtk.Button.from_icon_name ("document-open-symbolic") {
+            tooltip_text = _("Start from a picture on this computer")
+        };
+        open_button.clicked.connect (choose_start_picture);
+        var shape_row = new Gtk.Box (HORIZONTAL, 6);
+        shape.hexpand = true;
+        shape_row.append (shape);
+        shape_row.append (open_button);
+
         var buttons = new Gtk.Box (VERTICAL, 6) { valign = START };
-        buttons.append (shape);
+        buttons.append (shape_row);
         buttons.append (generate_button);
         buttons.append (cancel_button);
 
         var input = new Gtk.Box (HORIZONTAL, 12) { margin_start = 18, margin_end = 18, margin_top = 12 };
         input.append (prompt_overlay);
         input.append (buttons);
+
+        // Shown while the next picture starts from another one
+        start_label = new Gtk.Label ("") { xalign = 0, ellipsize = END };
+        strength = new Gtk.Scale.with_range (HORIZONTAL, 0.2, 0.95, 0.05) {
+            hexpand = true, draw_value = false, width_request = 180,
+            tooltip_text = _("How far the new picture may move away from the one it starts from")
+        };
+        strength.set_value (0.6);
+        strength.add_mark (0.2, BOTTOM, _("Stay close"));
+        strength.add_mark (0.95, BOTTOM, _("Change more"));
+        var clear_start = new Gtk.Button.from_icon_name ("window-close-symbolic") {
+            tooltip_text = _("Start from nothing again"), valign = CENTER
+        };
+        clear_start.add_css_class ("flat");
+        clear_start.clicked.connect (() => set_start_picture (null, ""));
+        start_row = new Gtk.Box (HORIZONTAL, 12) { margin_start = 18, margin_end = 18, margin_top = 6, visible = false };
+        start_row.append (start_label);
+        start_row.append (strength);
+        start_row.append (clear_start);
 
         // The picture
         shown = new Gtk.Picture () { can_shrink = true, content_fit = CONTAIN, vexpand = true, hexpand = true, margin_top = 12 };
@@ -150,7 +193,21 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         });
         var delete_button = new Gtk.Button.from_icon_name ("edit-delete-symbolic") { tooltip_text = _("Move to Trash") };
         delete_button.clicked.connect (trash_picture);
-        foreach (var b in new Gtk.Button[] { copy_button, folder_button, reuse_button, delete_button }) actions.append (b);
+        var start_button = new Gtk.Button.from_icon_name ("insert-image-symbolic") {
+            tooltip_text = _("Make a new picture starting from this one")
+        };
+        start_button.clicked.connect (() => {
+            if (current == null) return;
+            try {
+                uint8[] data;
+                current.file.load_contents (null, out data, null);
+                set_start_picture (new Bytes (data), current.file.get_basename ());
+            } catch (Error e) {
+                status.label = e.message;
+                status.visible = true;
+            }
+        });
+        foreach (var b in new Gtk.Button[] { copy_button, start_button, folder_button, reuse_button, delete_button }) actions.append (b);
 
         strip = new Gtk.Box (HORIZONTAL, 6);
         var strip_scroll = new Gtk.ScrolledWindow () {
@@ -164,6 +221,7 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
 
         var studio = new Gtk.Box (VERTICAL, 6);
         studio.append (input);
+        studio.append (start_row);
         studio.append (picture_overlay);
         studio.append (status);
         studio.append (caption);
@@ -207,12 +265,48 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         cancel_button.visible = true;
         update_buttons ();
         var i = (int) shape.selected;
-        run.begin (text, SHAPES[i, 0], SHAPES[i, 1], cancel);
+        run.begin (text, SHAPES[i, 0], SHAPES[i, 1], cancel, start_picture, strength.get_value ());
     }
 
-    private async void run (string text, int width, int height, Cancellable token) {
+    private void set_start_picture (Bytes? data, string name) {
+        start_picture = data;
+        start_row.visible = data != null;
+        start_label.label = data != null ? _("Starting from %s").printf (name) : "";
+    }
+
+    private void choose_start_picture () {
+        var filter = new Gtk.FileFilter ();
+        filter.name = _("Pictures");
+        filter.add_mime_type ("image/png");
+        filter.add_mime_type ("image/jpeg");
+        filter.add_mime_type ("image/webp");
+        var filters = new ListStore (typeof (Gtk.FileFilter));
+        filters.append (filter);
+        var dialog = new Gtk.FileDialog () { title = _("Start from a Picture"), filters = filters, default_filter = filter };
+        dialog.open.begin (this, null, (obj, res) => {
+            try {
+                var file = dialog.open.end (res);
+                var info = file.query_info ("standard::size", NONE);
+                if (info.get_size () > 32 * 1024 * 1024) {
+                    status.label = _("That picture is too large to start from. Pictures up to 32 MB work.");
+                    status.visible = true;
+                    return;
+                }
+                uint8[] data;
+                file.load_contents (null, out data, null);
+                set_start_picture (new Bytes (data), file.get_basename ());
+            } catch (Error e) {
+                if (!(e is Gtk.DialogError.DISMISSED)) {
+                    status.label = e.message;
+                    status.visible = true;
+                }
+            }
+        });
+    }
+
+    private async void run (string text, int width, int height, Cancellable token, Bytes? start, double how_far) {
         try {
-            var png = yield api.generate (text, width, height, -1, token);
+            var png = yield api.generate (text, width, height, -1, token, start, how_far);
             var p = gallery.save (png, text);
             show_picture (p);
             status.visible = false;
