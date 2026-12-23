@@ -1,6 +1,6 @@
 # Atelier
 
-Make pictures from a description, on this computer. Atelier asks the desktop's model service (`oculus-models`, ADR 0039)
+Make pictures from a description, on this computer. Atelier asks the desktop's model service (`oculus-models`, ADR 0041)
 for a picture and keeps each one in `~/Pictures/Atelier` as a PNG with a small `.json` beside it holding the prompt.
 
 - Written in Vala on GTK 4 and Granite 9. A Flatpak (`com.oculusdesktop.Atelier.yml`).
