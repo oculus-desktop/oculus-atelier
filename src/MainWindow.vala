@@ -175,7 +175,7 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
             hexpand = true, draw_value = false, width_request = 180,
             tooltip_text = _("How far the new picture may move away from the one it starts from")
         };
-        strength.set_value (0.6);
+        strength.set_value (0.4);
         strength.add_mark (0.2, BOTTOM, _("Stay close"));
         strength.add_mark (0.95, BOTTOM, _("Change more"));
         var clear_start = new Gtk.Button.from_icon_name ("window-close-symbolic") {

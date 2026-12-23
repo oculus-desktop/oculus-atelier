@@ -26,7 +26,7 @@ public class Atelier.ModelsApi : Object {
     // With a start picture (any format the model's decoder reads), the new picture begins from it; strength (0 to 1) is how far
     // it may move away.
     public async Bytes generate (string prompt, int width, int height, int64 seed, Cancellable? cancel,
-                                 Bytes? start = null, double strength = 0.6) throws Error {
+                                 Bytes? start = null, double strength = 0.4) throws Error {
         var b = new Json.Builder ();
         b.begin_object ();
         b.set_member_name ("prompt").add_string_value (prompt);
