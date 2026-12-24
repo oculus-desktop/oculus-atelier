@@ -32,11 +32,12 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
     private Gtk.Box strip;
     private Granite.Placeholder placeholder;
     private Gtk.Button placeholder_button;
-    private Gtk.ProgressBar install_progress;
+    private Marble.InstallView image_install_view;
+    private Marble.InstallView video_install_view;
+    private bool looking_for_install = false;
     private Granite.Toast toast;
     private Picture? current = null;
     private Cancellable? cancel = null;
-    private uint pulse_source = 0;
     private bool no_model = false;
 
     // Width and height for each shape; sizes a laptop GPU can manage
@@ -47,7 +48,10 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         build ();
         gallery.changed.connect (fill_strip);
         fill_strip ();
-        installer.finished.connect (on_install_finished);
+        installer.image_watch.changed.connect (refresh_placeholder);
+        installer.video_watch.changed.connect (refresh_placeholder);
+        installer.image_watch.finished.connect (on_install_finished);
+        installer.video_watch.finished.connect (on_install_finished);
         installer.read_size.begin ();
 
         var pictures = gallery.list ();
@@ -254,10 +258,13 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         placeholder = new Granite.Placeholder ("") { vexpand = true };
         placeholder_button = placeholder.append_button (new ThemedIcon ("preferences-system"), _("Open AI Settings"), "");
         placeholder_button.clicked.connect (on_placeholder_button);
-        install_progress = new Gtk.ProgressBar () { visible = false, margin_start = 50, margin_end = 50, margin_top = 12 };
+        // The download the service is making, in every state of it: the same card in every app that needs a model
+        image_install_view = new Marble.InstallView (installer.image_watch) { visible = false, vexpand = true };
+        video_install_view = new Marble.InstallView (installer.video_watch) { visible = false, vexpand = true };
         var placeholder_box = new Gtk.Box (VERTICAL, 0);
         placeholder_box.append (placeholder);
-        placeholder_box.append (install_progress);
+        placeholder_box.append (image_install_view);
+        placeholder_box.append (video_install_view);
 
         stack = new Gtk.Stack ();
         stack.add_named (studio, "studio");
@@ -329,6 +336,8 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
             installer.model_id = Installer.VIDEO_MODEL;
             installer.read_size.begin ();
             show_placeholder (State.NO_MODEL);
+        } catch (ApiError.INSTALLING e) {
+            installing (true);
         } catch (ApiError.NO_SERVICE e) {
             show_placeholder (State.NO_SERVICE);
         } catch (Error e) {
@@ -402,6 +411,8 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
             installer.model_id = Installer.IMAGE_MODEL;
             installer.read_size.begin ();
             show_placeholder (State.NO_MODEL);
+        } catch (ApiError.INSTALLING e) {
+            installing (false);
         } catch (ApiError.NO_SERVICE e) {
             show_placeholder (State.NO_SERVICE);
         } catch (Error e) {
@@ -413,10 +424,40 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         update_buttons ();
     }
 
+    // The model is being installed (by another app, or by AI Settings, or by an install here that was left behind): follow it
+    private void installing (bool video) {
+        no_model = true;
+        video_mode = video;
+        installer.model_id = video ? Installer.VIDEO_MODEL : Installer.IMAGE_MODEL;
+        installer.read_size.begin ();
+        show_placeholder (State.NO_MODEL);
+        if (looking_for_install || installer.busy) return;
+        looking_for_install = true;
+        var watch = installer.watch;
+        watch.attach.begin ((obj, res) => {
+            var found = watch.attach.end (res);
+            looking_for_install = false;
+            if (!found && !installer.busy) {
+                // It ended between the answer and the look: the model is there now, so make the picture again
+                on_install_finished (true, "");
+            }
+        });
+    }
+
     private enum State { NO_MODEL, NO_SERVICE }
 
     private void show_placeholder (State state) {
-        if (installer.busy) return;
+        var failed = installer.watch.status != null && installer.watch.status.state == "failed";
+        if (state == State.NO_MODEL && (installer.busy || failed)) {
+            placeholder.visible = false;
+            image_install_view.visible = !video_mode;
+            video_install_view.visible = video_mode;
+            stack.visible_child_name = "placeholder";
+            return;
+        }
+        placeholder.visible = true;
+        image_install_view.visible = false;
+        video_install_view.visible = false;
         placeholder.title = state == State.NO_MODEL ? (video_mode ? _("Get the Video Model") : _("Get the Image Model")) : _("Turn on AI");
         placeholder.description = state == State.NO_MODEL
             ? (video_mode
@@ -425,25 +466,22 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
             : _("Atelier makes pictures with the model service, which is not running. Open AI Settings to check it.");
         var label = state == State.NO_MODEL
             ? (video_mode
-                ? (installer.download_gib > 0 ? _("Install Video Model (%.0f GB)").printf (installer.download_gib * 1.073741824) : _("Install Video Model"))
-                : (installer.download_gib > 0 ? _("Install Image Model (%.0f GB)").printf (installer.download_gib * 1.073741824) : _("Install Image Model")))
+                ? (installer.download_gb > 0 ? _("Install Video Model (%.0f GB)").printf (installer.download_gb) : _("Install Video Model"))
+                : (installer.download_gb > 0 ? _("Install Image Model (%.0f GB)").printf (installer.download_gb) : _("Install Image Model")))
             : _("Open AI Settings");
         placeholder_button.child = new Gtk.Label (label);
         stack.visible_child_name = "placeholder";
     }
 
+    // Progress, a failure or a cancel changes what the placeholder shows
+    private void refresh_placeholder () {
+        if (no_model && stack.visible_child_name == "placeholder") show_placeholder (State.NO_MODEL);
+    }
+
     private void on_placeholder_button () {
         if (no_model) {
-            placeholder_button.sensitive = false;
-            placeholder.description = video_mode
-                ? _("Downloading the video model. This is a large download and it can take a while.")
-                : _("Downloading the image model. This is a large download and it can take a while.");
-            install_progress.visible = true;
-            pulse_source = Timeout.add (150, () => {
-                install_progress.pulse ();
-                return Source.CONTINUE;
-            });
-            installer.install.begin ();
+            installer.watch.start.begin ();
+            show_placeholder (State.NO_MODEL);
         } else {
             try {
                 AppInfo.launch_default_for_uri ("settings://system/ai", null);
@@ -453,19 +491,15 @@ public class Atelier.MainWindow : Gtk.ApplicationWindow {
         }
     }
 
-    private void on_install_finished (string? error) {
-        if (pulse_source != 0) {
-            Source.remove (pulse_source);
-            pulse_source = 0;
-        }
-        install_progress.visible = false;
-        placeholder_button.sensitive = true;
-        if (error == null) {
+    // The install is over. Installed: the picture (or video) is made. Failed: the card says why and offers another try.
+    // Cancelled: the button comes back.
+    private void on_install_finished (bool installed, string error) {
+        if (installed) {
             stack.visible_child_name = "studio";
             no_model = false;
             if (video_mode) generate_video (); else generate ();
         } else {
-            placeholder.description = (video_mode ? _("The video model could not be installed: %s") : _("The image model could not be installed: %s")).printf (error);
+            show_placeholder (State.NO_MODEL);
         }
     }
 

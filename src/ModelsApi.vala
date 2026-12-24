@@ -6,6 +6,8 @@
 public errordomain ApiError {
     NO_SERVICE,
     NO_MODEL,
+    // The model is being installed right now (maybe by another app): follow that, do not offer to install it
+    INSTALLING,
     FAILED
 }
 
@@ -69,6 +71,7 @@ public class Atelier.ModelsApi : Object {
         } catch (Error e) {
             throw new ApiError.NO_SERVICE ("The model service is not running: %s", e.message);
         }
+        if (msg.status_code == 409) throw new ApiError.INSTALLING (route.has_prefix ("videos") ? "The video model is still being installed." : "The image model is still being installed.");
         if (msg.status_code == 404) throw new ApiError.NO_MODEL (route.has_prefix ("videos") ? "No video model is installed." : "No image model is installed.");
         if (msg.status_code != 200) {
             string why = "";
