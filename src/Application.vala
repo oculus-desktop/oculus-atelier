@@ -29,11 +29,13 @@ public class Atelier.Application : Gtk.Application {
     private bool checking = false;
     private bool answered = false;
     private bool ai_on = false;
+    private AiOffDialog? off_dialog = null;
 
-    // Hold the app until we know whether AI is on: with AI off it quits without ever showing a window
+    // Hold the app until we know whether AI is on: with AI off it shows only a dialog that says so (no window of the app)
     protected override void activate () {
         if (answered) {
             if (ai_on) show_window ();
+            else show_ai_off ();
             return;
         }
         if (checking) return;
@@ -45,10 +47,24 @@ public class Atelier.Application : Gtk.Application {
             if (ai_on) {
                 begin_session ();
                 show_window ();
+            } else {
+                show_ai_off ();
             }
             release ();
-            if (!ai_on) quit ();
         });
+    }
+
+    // The app stays alive while the dialog is open and ends when it closes
+    private void show_ai_off () {
+        if (off_dialog == null) {
+            off_dialog = new AiOffDialog ();
+            off_dialog.close_request.connect (() => {
+                off_dialog = null;
+                return false;
+            });
+            add_window (off_dialog);
+        }
+        off_dialog.present ();
     }
 
     private void begin_session () {
