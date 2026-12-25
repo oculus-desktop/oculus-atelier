@@ -3,6 +3,8 @@ pkgconfig(glib-2.0)
 pkgconfig(gtk4)
 pkgconfig(granite-9)
 pkgconfig(marble-9)
+# marble-9.vapi refers to Adw, which its devel package does not pull in
+pkgconfig(libadwaita-1)
 pkgconfig(marble-core-1)
 pkgconfig(libsoup-3.0)
 pkgconfig(json-glib-1.0)

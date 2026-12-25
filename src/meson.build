@@ -15,6 +15,8 @@ app_deps = [
     dependency('gio-2.0'),
     dependency('marble-core-1'),
     dependency('marble-9'),
+    # marble-9.vapi refers to Adw and ships no .deps file saying so
+    dependency('libadwaita-1'),
     dependency('gtk4', version: '>= 4.14'),
     dependency('granite-9'),
     dependency('libsoup-3.0'),
