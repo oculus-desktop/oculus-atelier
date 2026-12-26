@@ -23,6 +23,10 @@ string[] bus_calls;
 
 Gtk.Application app;
 string root_dir;
+// Where the service listens, and what a case is given
+string socket;
+string case_dir;
+MainWindow window;
 
 [DBus (name = "com.oculusdesktop.Models1")]
 public class FakeModels : Object {
@@ -90,6 +94,7 @@ void reset () {
     model_installed = false;
     install_state = "";
     last_route = "";
+    last_request = null;
     bus_calls = {};
 }
 
@@ -148,12 +153,43 @@ uint count_files (string suffix) {
     return n;
 }
 
-void use_dir (string name) {
-    Environment.set_variable ("ATELIER_DIR", Path.build_filename (root_dir, name), true);
+// Each case starts with the service as at first and a picture folder of its own
+void set_up (void* fixture) {
+    reset ();
+    try {
+        case_dir = DirUtils.make_tmp ("atelier-case-XXXXXX");
+    } catch (FileError e) {
+        error (e.message);
+    }
+    Environment.set_variable ("ATELIER_DIR", Path.build_filename (case_dir, "pictures"), true);
+    Environment.set_variable ("OCULUS_MODELS_SOCKET", socket, true);
+}
+
+// The same, with the window open
+void set_up_window (void* fixture) {
+    set_up (fixture);
+    window = new MainWindow (app);
+    window.present ();
+}
+
+void remove_tree (string path) {
+    try {
+        Process.spawn_command_line_sync ("rm -rf " + Shell.quote (path));
+    } catch (SpawnError e) {
+        warning (e.message);
+    }
+}
+
+void tear_down (void* fixture) {
+    var toplevels = Gtk.Window.list_toplevels ();
+    foreach (unowned var toplevel in toplevels) {
+        ((Gtk.Window) toplevel).destroy ();
+    }
+    window = null;
+    remove_tree (case_dir);
 }
 
 void test_gallery () {
-    use_dir ("gallery");
     var gallery = new Gallery ();
     var changes = 0;
     gallery.changed.connect (() => changes++);
@@ -216,7 +252,6 @@ async void check_requests () {
         }
     }
 
-    var socket = Environment.get_variable ("OCULUS_MODELS_SOCKET");
     Environment.set_variable ("OCULUS_MODELS_SOCKET", socket + ".nobody", true);
     try {
         yield new ModelsApi ().generate ("a fox", 512, 512, -1, null);
@@ -242,17 +277,9 @@ async void check_requests () {
 }
 
 void test_service () {
-    reset ();
     var done = false;
     check_requests.begin (() => done = true);
     spin_until (() => done);
-}
-
-MainWindow open_window (string dir) {
-    use_dir (dir);
-    var window = new MainWindow (app);
-    window.present ();
-    return window;
 }
 
 void type_prompt (MainWindow window, string text) {
@@ -260,8 +287,6 @@ void type_prompt (MainWindow window, string text) {
 }
 
 void test_making () {
-    reset ();
-    var window = open_window ("making");
     var make = button (window, "Make Picture");
     assert_false (make.sensitive);
     type_prompt (window, "   ");
@@ -317,12 +342,9 @@ void test_making () {
     assert_cmpint ((int) last_request.get_int_member ("width"), CompareOperator.EQ, 640);
     assert_cmpint ((int) last_request.get_int_member ("video_frames"), CompareOperator.EQ, 65);
     assert_cmpuint (count_files (".webm"), CompareOperator.EQ, 1);
-    window.destroy ();
 }
 
 void test_trash () {
-    reset ();
-    var window = open_window ("trash");
     type_prompt (window, "a hen");
     button (window, "Make Picture").clicked ();
     spin_until (() => count_files (".png") == 1 && button (window, "Make Picture").sensitive);
@@ -332,14 +354,11 @@ void test_trash () {
     assert_cmpuint (count_files (".png"), CompareOperator.EQ, 0);
     assert_cmpuint (count_files (".json"), CompareOperator.EQ, 0);
     assert_false (has_label (window, "a hen"));
-    window.destroy ();
 }
 
 // No image model: the window offers it, follows the download, and then makes the picture that was asked for
 void test_install () {
-    reset ();
     generate_status = 404;
-    var window = open_window ("install");
     type_prompt (window, "a boat");
     button (window, "Make Picture").clicked ();
     spin_until (() => has_label (window, "Install Image Model (4 GB)"));
@@ -361,15 +380,12 @@ void test_install () {
     spin_until (() => count_files (".png") == 1);
     assert_cmpstr (last_request.get_string_member ("prompt"), CompareOperator.EQ, "a boat");
     spin_until (() => has_label (window, "a boat"));
-    window.destroy ();
 }
 
 // Someone else is already installing the model: follow that install instead of offering one
 void test_already_installing () {
-    reset ();
     generate_status = 409;
     install_state = "downloading";
-    var window = open_window ("installing");
     type_prompt (window, "a kite");
     button (window, "Make Picture").clicked ();
     var view = find (window, typeof (Marble.InstallView))[0];
@@ -378,26 +394,21 @@ void test_already_installing () {
     generate_status = 200;
     install_state = "done";
     spin_until (() => count_files (".png") == 1);
-    window.destroy ();
 }
 
+// The window asks where the service is when it is made, so this one is made here
 void test_no_service () {
-    reset ();
-    var socket = Environment.get_variable ("OCULUS_MODELS_SOCKET");
     Environment.set_variable ("OCULUS_MODELS_SOCKET", socket + ".nobody", true);
-    var window = open_window ("noservice");
+    window = new MainWindow (app);
+    window.present ();
     type_prompt (window, "a boat");
     button (window, "Make Picture").clicked ();
     spin_until (() => has_label (window, "Turn on AI"));
-    Environment.set_variable ("OCULUS_MODELS_SOCKET", socket, true);
-    window.destroy ();
 }
 
 // With AI off, starting the app shows only the dialog that says so
 void test_ai_off () {
-    reset ();
     ai_enabled = false;
-    use_dir ("off");
     var off = new Atelier.Application ();
     try {
         off.register ();
@@ -425,11 +436,29 @@ int main (string[] args) {
     }
     Environment.set_variable ("HOME", root_dir, true);
     Environment.set_variable ("XDG_DATA_HOME", Path.build_filename (root_dir, "share"), true);
-    var socket = Path.build_filename (root_dir, "api.sock");
+    socket = Path.build_filename (root_dir, "api.sock");
     Environment.set_variable ("OCULUS_MODELS_SOCKET", socket, true);
+    if (Environment.find_program_in_path ("dbus-daemon") == null) {
+        return 77;
+    }
+    // A session bus of the test's own, up before GTK. It forgets the display, so keep that
+    var x11 = Environment.get_variable ("DISPLAY");
+    var wayland = Environment.get_variable ("WAYLAND_DISPLAY");
+    var test_bus = new TestDBus (TestDBusFlags.NONE);
+    test_bus.add_service_dir ("/usr/share/dbus-1/services"); // as any session bus has
+    test_bus.up ();
+    if (x11 != null) {
+        Environment.set_variable ("DISPLAY", x11, true);
+    }
+    if (wayland != null) {
+        Environment.set_variable ("WAYLAND_DISPLAY", wayland, true);
+    }
+
     Test.init (ref args);
     Log.set_always_fatal (LogLevelFlags.LEVEL_ERROR | LogLevelFlags.LEVEL_CRITICAL);
     if (!Gtk.init_check ()) {
+        test_bus.stop ();
+        remove_tree (root_dir);
         return 77;
     }
     Granite.init ();
@@ -450,19 +479,29 @@ int main (string[] args) {
     }
     spin_until (() => owned_name);
 
-    Test.add_func ("/gallery", test_gallery);
-    Test.add_func ("/service", test_service);
-    Test.add_func ("/window/making", test_making);
-    Test.add_func ("/window/trash", test_trash);
-    Test.add_func ("/window/install", test_install);
-    Test.add_func ("/window/already-installing", test_already_installing);
-    Test.add_func ("/window/no-service", test_no_service);
-    Test.add_func ("/application/ai-off", test_ai_off);
+    var suite = new TestSuite ("atelier");
+    suite.add (new TestCase ("gallery", set_up, (fixture) => test_gallery (), tear_down));
+    suite.add (new TestCase ("service", set_up, (fixture) => test_service (), tear_down));
+    suite.add (new TestCase ("no-service", set_up, (fixture) => test_no_service (), tear_down));
+    suite.add (new TestCase ("ai-off", set_up, (fixture) => test_ai_off (), tear_down));
+    TestSuite.get_root ().add_suite ((owned) suite);
+    var windows = new TestSuite ("window");
+    windows.add (new TestCase ("making", set_up_window, (fixture) => test_making (), tear_down));
+    windows.add (new TestCase ("trash", set_up_window, (fixture) => test_trash (), tear_down));
+    windows.add (new TestCase ("install", set_up_window, (fixture) => test_install (), tear_down));
+    windows.add (new TestCase ("already-installing", set_up_window, (fixture) => test_already_installing (),
+                               tear_down));
+    TestSuite.get_root ().add_suite ((owned) windows);
     var result = Test.run ();
+
+    // The private bus goes away with the test: that must not end it first
     try {
-        Process.spawn_command_line_sync ("rm -rf " + Shell.quote (root_dir));
-    } catch (SpawnError e) {
-        warning (e.message);
+        Bus.get_sync (BusType.SESSION).exit_on_close = false;
+    } catch (IOError e) {
+        error (e.message);
     }
+    server.disconnect ();
+    test_bus.stop ();
+    remove_tree (root_dir);
     return result;
 }
